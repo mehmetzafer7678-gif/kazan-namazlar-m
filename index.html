@@ -1,0 +1,237 @@
+﻿<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Namaz Kaza Takibi</title>
+
+<style>
+body{
+  font-family:Arial, sans-serif;
+  background:#f4f4f4;
+  max-width:520px;
+  margin:auto;
+  padding:15px;
+}
+h2{text-align:center}
+input,button{
+  width:100%;
+  padding:10px;
+  margin:6px 0;
+}
+.card{
+  background:#fff;
+  padding:12px;
+  margin-top:10px;
+  border-radius:8px;
+  box-shadow:0 2px 6px rgba(0,0,0,.1);
+}
+.namaz{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin:6px 0;
+}
+button.small{
+  width:auto;
+  padding:6px 10px;
+}
+.red{color:#c62828}
+.orange{color:#ef6c00}
+.green{color:#2e7d32}
+.progress{
+  height:12px;
+  background:#ddd;
+  border-radius:6px;
+  overflow:hidden;
+}
+.progress div{
+  height:100%;
+  background:#4caf50;
+}
+small{color:#555}
+hr{margin:10px 0}
+</style>
+</head>
+
+<body>
+
+<h2>Namaz Kaza Takibi</h2>
+
+<div class="card">
+<label>İsim</label>
+<input id="ad">
+
+<label>Ergenliğe Giriş Tarihi</label>
+<input type="date" id="ergenlik">
+
+<label>Namaza Başlama Tarihi</label>
+<input type="date" id="baslama">
+
+<label>
+<input type="checkbox" id="hic"> Hiç namaz kılmadım
+</label>
+
+<label>Günlük Hedef (kaza)</label>
+<input type="number" id="hedef" value="5">
+
+<button onclick="hesapla()">Hesapla</button>
+<button onclick="izinIste()">🔔 Bildirimi Aç</button>
+</div>
+
+<div id="alan"></div>
+
+<hr>
+
+<button onclick="undo()">↩️ Son İşlemi Geri Al</button>
+<button onclick="yedekAl()">📥 Yedek Al</button>
+<input type="file" id="yedek" onchange="geriYukle()">
+
+<script>
+const vakitler=["Sabah","Öğle","İkindi","Akşam","Yatsı"];
+let sonIslem=null;
+
+function hesapla(){
+  const ad=document.getElementById("ad").value;
+  const ergenlik=new Date(document.getElementById("ergenlik").value);
+  const baslamaVal=document.getElementById("baslama").value;
+  const hic=document.getElementById("hic").checked;
+  const hedef=parseInt(document.getElementById("hedef").value);
+
+  if(!ad||!ergenlik){
+    alert("Bilgiler eksik");
+    return;
+  }
+
+  let bitis=hic?new Date():new Date(baslamaVal);
+  if(!hic && !baslamaVal){
+    alert("Namaza başlama tarihi giriniz");
+    return;
+  }
+  if(bitis<=ergenlik){
+    alert("Tarih hatalı");
+    return;
+  }
+
+  const gun=Math.floor((bitis-ergenlik)/(1000*60*60*24));
+  let borclar={};
+  vakitler.forEach(v=>borclar[v]=gun);
+
+  localStorage.setItem("kisi",JSON.stringify({ad,hedef,toplam:gun}));
+  localStorage.setItem("borclar",JSON.stringify(borclar));
+  goster();
+}
+
+function renk(n){
+  if(n>1000)return"red";
+  if(n>500)return"orange";
+  return"green";
+}
+
+function goster(){
+  const kisi=JSON.parse(localStorage.getItem("kisi"));
+  const borclar=JSON.parse(localStorage.getItem("borclar"));
+  if(!kisi||!borclar)return;
+
+  const toplamIlk=kisi.toplam*5;
+  const kalan=Object.values(borclar).reduce((a,b)=>a+b,0);
+  const yuzde=Math.max(0,(kalan/toplamIlk)*100);
+
+  let html=`
+  <div class="card">
+    <strong>${kisi.ad}</strong><br>
+    Günlük hedef: ${kisi.hedef}
+    <div class="progress"><div style="width:${yuzde}%"></div></div>
+    <small>Kalan toplam kaza: ${kalan}</small>
+  </div>`;
+
+  vakitler.forEach(v=>{
+    html+=`
+    <div class="card namaz">
+      <span class="${renk(borclar[v])}">${v}: ${borclar[v]}</span>
+      <button class="small" onclick="dusur('${v}')">1 kıldım</button>
+    </div>`;
+  });
+
+  document.getElementById("alan").innerHTML=html;
+}
+
+function dusur(v){
+  if(!confirm("1 kaza düşülecek. Emin misiniz?"))return;
+  let borclar=JSON.parse(localStorage.getItem("borclar"));
+  if(borclar[v]>0){
+    sonIslem={vakit:v};
+    borclar[v]--;
+    localStorage.setItem("borclar",JSON.stringify(borclar));
+    goster();
+  }
+}
+
+function undo(){
+  if(!sonIslem){alert("Geri alınacak işlem yok");return;}
+  let borclar=JSON.parse(localStorage.getItem("borclar"));
+  borclar[sonIslem.vakit]++;
+  localStorage.setItem("borclar",JSON.stringify(borclar));
+  sonIslem=null;
+  goster();
+}
+
+/* 🔔 BİLDİRİM */
+function izinIste(){
+  if(!("Notification"in window)){
+    alert("Tarayıcı bildirim desteklemiyor");
+    return;
+  }
+  Notification.requestPermission().then(p=>{
+    if(p==="granted"){
+      localStorage.setItem("bildirim","acik");
+      alert("Bildirimler açıldı");
+      gunlukBildirim();
+    }
+  });
+}
+
+function gunlukBildirim(){
+  if(localStorage.getItem("bildirim")!=="acik")return;
+  setInterval(()=>{
+    new Notification("Namaz Kaza Hatırlatma",{
+      body:"Bugünkü kaza namazlarını kıldın mı?",
+    });
+  },86400000); // 24 saat
+}
+
+/* YEDEK */
+function yedekAl(){
+  const data={
+    kisi:localStorage.getItem("kisi"),
+    borclar:localStorage.getItem("borclar")
+  };
+  const blob=new Blob([JSON.stringify(data)],{type:"application/json"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="namaz-kaza-yedek.json";
+  a.click();
+}
+
+function geriYukle(){
+  const file=document.getElementById("yedek").files[0];
+  if(!file)return;
+  const r=new FileReader();
+  r.onload=e=>{
+    const d=JSON.parse(e.target.result);
+    localStorage.setItem("kisi",d.kisi);
+    localStorage.setItem("borclar",d.borclar);
+    goster();
+    alert("Yedek yüklendi");
+  };
+  r.readAsText(file);
+}
+
+window.onload=()=>{
+  goster();
+  gunlukBildirim();
+};
+</script>
+
+</body>
+</html>
